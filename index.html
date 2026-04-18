@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Snake Game - Cobrinha Clássica (WASD + Setas)</title>
+    <style>
+        * {
+            user-select: none;
+        }
+
+        body {
+            background: linear-gradient(145deg, #1a472a 0%, #0e2a1a 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Courier New', 'Segoe UI', monospace;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .game-container {
+            background: #000000aa;
+            backdrop-filter: blur(4px);
+            border-radius: 48px;
+            padding: 20px;
+            box-shadow: 0 20px 35px rgba(0,0,0,0.5), inset 0 1px 4px rgba(255,255,255,0.2);
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 24px;
+            box-shadow: 0 0 0 6px #2b5e2f, 0 10px 25px black;
+            background-color: #1e2a1a;
+            cursor: pointer;
+        }
+
+        .info-panel {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-top: 18px;
+            margin-bottom: 8px;
+            background: #0f1f0cbb;
+            padding: 10px 25px;
+            border-radius: 60px;
+            backdrop-filter: blur(4px);
+            color: #e9f5db;
+            text-shadow: 0 2px 2px black;
+        }
+
+        .score-box {
+            background: #01010180;
+            padding: 5px 18px;
+            border-radius: 40px;
+            font-weight: bold;
+            font-size: 1.8rem;
+            letter-spacing: 2px;
+        }
+
+        .restart-btn {
+            background: #ffc857;
+            border: none;
+            font-family: inherit;
+            font-weight: bold;
+            font-size: 1.2rem;
+            padding: 6px 20px;
+            border-radius: 40px;
+            cursor: pointer;
+            transition: 0.2s;
+            box-shadow: 0 3px 0 #a05e15;
+            color: #2d2b1f;
+        }
+
+        .restart-btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 #a05e15;
+        }
+
+        .status {
+            background: #11190ed9;
+            padding: 5px 18px;
+            border-radius: 32px;
+            font-size: 1.2rem;
+            font-weight: bold;
+        }
+
+        .controls-hint {
+            text-align: center;
+            margin-top: 14px;
+            font-size: 13px;
+            color: #c6e0b4;
+            background: #0a1a05aa;
+            padding: 6px 12px;
+            border-radius: 50px;
+            display: inline-block;
+            width: auto;
+        }
+
+        @media (max-width: 550px) {
+            .score-box { font-size: 1.3rem; padding: 3px 12px; }
+            .status { font-size: 0.9rem; }
+            .restart-btn { font-size: 0.9rem; padding: 4px 14px; }
+        }
+    </style>
+</head>
+<body>
+<div>
+    <div class="game-container">
+        <canvas id="snakeCanvas" width="500" height="500"></canvas>
+        <div class="info-panel">
+            <span>🐍 SNAKE CLASSIC</span>
+            <div class="score-box">🍎 <span id="scoreValue">0</span></div>
+            <button class="restart-btn" id="resetGame">⟳ NOVO JOGO</button>
+        </div>
+        <div class="status" id="gameStatusText">▶ JOGO ATIVO</div>
+    </div>
+    <div class="controls-hint">
+        🎮 WASD ou ⬆ ⬇ ⬅ ➡  —  coma a comida vermelha
+    </div>
+</div>
+
+<script>
+    (function(){
+        // ---------- CONFIGURAÇÕES ----------
+        const canvas = document.getElementById('snakeCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreSpan = document.getElementById('scoreValue');
+        const statusDiv = document.getElementById('gameStatusText');
+
+        const GRID_SIZE = 20;       // 20x20 grade
+        const CELL_SIZE = canvas.width / GRID_SIZE; // 25px
+        
+        // Variáveis do jogo
+        let snake = [];      // array de posições {x, y}
+        let food = { x: 12, y: 10 };
+        let direction = 'RIGHT';   // direção atual
+        let nextDirection = 'RIGHT';
+        let score = 0;
+        let gameLoop = null;
+        let gameRunning = true;
+        let gameSpeed = 130;        // ms por frame (velocidade equilibrada)
+        
+        // ---------- INICIALIZAÇÃO ----------
+        function initGame() {
+            // Cobra inicial: 4 segmentos no meio do grid
+            const startX = Math.floor(GRID_SIZE/2);
+            const startY = Math.floor(GRID_SIZE/2);
+            snake = [
+                { x: startX, y: startY },
+                { x: startX-1, y: startY },
+                { x: startX-2, y: startY },
+                { x: startX-3, y: startY }
+            ];
+            direction = 'RIGHT';
+            nextDirection = 'RIGHT';
+            score = 0;
+            gameRunning = true;
+            statusDiv.innerHTML = '▶ JOGO ATIVO';
+            statusDiv.style.color = "#c6ffa3";
+            updateScoreDisplay();
+            generateValidFood();   // gera comida sem colidir com a cobra
+            drawGame();
+            
+            // Para loops antigos e reinicia
+            if(gameLoop) clearInterval(gameLoop);
+            gameLoop = setInterval(gameTick, gameSpeed);
+        }
+        
+        // Atualiza placar
+        function updateScoreDisplay() {
+            scoreSpan.textContent = score;
+        }
+        
+        // Gera comida em posição aleatória que não esteja ocupada pela cobra
+        function generateValidFood() {
+            const totalCells = GRID_SIZE * GRID_SIZE;
+            if(snake.length >= totalCells) {
+                // Vitória! preencheu todo o grid
+                gameWin();
+                return;
+            }
+            
+            // Cria um Set com as posições ocupadas pela cobra
+            const snakeSet = new Set(snake.map(seg => `${seg.x},${seg.y}`));
+            let freeCells = [];
+            for(let i = 0; i < GRID_SIZE; i++) {
+                for(let j = 0; j < GRID_SIZE; j++) {
+                    if(!snakeSet.has(`${i},${j}`)) {
+                        freeCells.push({ x: i, y: j });
+                    }
+                }
+            }
+            if(freeCells.length === 0) {
+                gameWin();
+                return;
+            }
+            const randIndex = Math.floor(Math.random() * freeCells.length);
+            food = freeCells[randIndex];
+        }
+        
+        // Vitória (preencheu o tabuleiro)
+        function gameWin() {
+            if(!gameRunning) return;
+            gameRunning = false;
+            if(gameLoop) clearInterval(gameLoop);
+            gameLoop = null;
+            statusDiv.innerHTML = '🏆 VOCÊ VENCEU! 🏆';
+            statusDiv.style.color = "#FFD966";
+            drawGame(); // desenha uma última vez com mensagem
+        }
+        
+        // Fim de jogo por colisão
+        function gameOver() {
+            if(!gameRunning) return;
+            gameRunning = false;
+            if(gameLoop) clearInterval(gameLoop);
+            gameLoop = null;
+            statusDiv.innerHTML = '💀 GAME OVER 💀  —  aperte NOVO JOGO';
+            statusDiv.style.color = "#ffaa88";
+            drawGame(); // desenha a tela final
+        }
+        
+        // Movimento principal do jogo (cada tick)
+        function moveSnake() {
+            if(!gameRunning) return false;
+            
+            // Atualiza direção (sem inverter 180 graus)
+            const newDir = nextDirection;
+            if ((newDir === 'RIGHT' && direction !== 'LEFT') ||
+                (newDir === 'LEFT' && direction !== 'RIGHT') ||
+                (newDir === 'UP' && direction !== 'DOWN') ||
+                (newDir === 'DOWN' && direction !== 'UP')) {
+                direction = newDir;
+            }
+            
+            // Calcula nova cabeça
+            let newHead = { ...snake[0] };
+            switch(direction) {
+                case 'RIGHT': newHead.x += 1; break;
+                case 'LEFT':  newHead.x -= 1; break;
+                case 'UP':    newHead.y -= 1; break;
+                case 'DOWN':  newHead.y += 1; break;
+                default: break;
+            }
+            
+            // Verifica se comeu a comida
+            const willEat = (newHead.x === food.x && newHead.y === food.y);
+            
+            // Executa movimento (adiciona cabeça)
+            snake.unshift(newHead);
+            if(!willEat) {
+                snake.pop();  // remove a cauda se não comeu
+            } else {
+                // Comeu: aumenta tamanho (não remove cauda), aumenta score e gera nova comida
+                score++;
+                updateScoreDisplay();
+                generateValidFood();  // tenta gerar nova comida (pode chamar gameWin internamente)
+                // Se após gerar comida o jogo terminou por vitória, interrompe o movimento
+                if(!gameRunning) return false;
+            }
+            
+            // Verificar colisões APÓS movimentar
+            const head = snake[0];
+            
+            // Colisão com paredes
+            if(head.x < 0 || head.x >= GRID_SIZE || head.y < 0 || head.y >= GRID_SIZE) {
+                gameOver();
+                return false;
+            }
+            
+            // Colisão com o próprio corpo (verifica se a cabeça colide com qualquer outro segmento)
+            for(let i = 1; i < snake.length; i++) {
+                if(snake[i].x === head.x && snake[i].y === head.y) {
+                    gameOver();
+                    return false;
+                }
+            }
+            
+            return true;
+        }
+        
+        // Tick do jogo (chamado pelo setInterval)
+        function gameTick() {
+            if(!gameRunning) return;
+            moveSnake();
+            drawGame();
+            // Se após mover o jogo acabou, paramos de desenhar estado final mas ok
+        }
+        
+        // ---------- DESENHO DO JOGO ----------
+        function drawGame() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Desenhar grade suave
+            ctx.strokeStyle = "#3c6b3a";
+            ctx.lineWidth = 0.8;
+            for(let i = 0; i <= GRID_SIZE; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * CELL_SIZE, 0);
+                ctx.lineTo(i * CELL_SIZE, canvas.height);
+                ctx.stroke();
+                ctx.moveTo(0, i * CELL_SIZE);
+                ctx.lineTo(canvas.width, i * CELL_SIZE);
+                ctx.stroke();
+            }
+            
+            // Desenhar a comida (maçã)
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = "#e34d2b";
+            ctx.beginPath();
+            ctx.arc(food.x * CELL_SIZE + CELL_SIZE/2, food.y * CELL_SIZE + CELL_SIZE/2, CELL_SIZE/2 - 2, 0, Math.PI*2);
+            ctx.fill();
+            ctx.fillStyle = "#ffb347";
+            ctx.beginPath();
+            ctx.arc(food.x * CELL_SIZE + CELL_SIZE/2 - 2, food.y * CELL_SIZE + CELL_SIZE/2 - 3, 2, 0, Math.PI*2);
+            ctx.fill();
+            ctx.fillStyle = "#6b3e1a";
+            ctx.fillRect(food.x * CELL_SIZE + CELL_SIZE/2 -1, food.y * CELL_SIZE + CELL_SIZE/2 -6, 2, 6);
+            
+            // Desenhar a cobra
+            for(let i=0; i<snake.length; i++) {
+                const seg = snake[i];
+                const grad = ctx.createLinearGradient(seg.x*CELL_SIZE, seg.y*CELL_SIZE, (seg.x+1)*CELL_SIZE, (seg.y+1)*CELL_SIZE);
+                if(i === 0) {
+                    grad.addColorStop(0, '#5f9e4e');
+                    grad.addColorStop(1, '#2f6b2f');
+                } else {
+                    grad.addColorStop(0, '#458a36');
+                    grad.addColorStop(1, '#245f24');
+                }
+                ctx.fillStyle = grad;
+                ctx.fillRect(seg.x * CELL_SIZE + 1, seg.y * CELL_SIZE + 1, CELL_SIZE - 2, CELL_SIZE - 2);
+                
+                // olhos na cabeça
+                if(i === 0) {
+                    ctx.fillStyle = "#FFFFFF";
+                    let eyeXOff = CELL_SIZE * 0.25;
+                    let eyeYOff = CELL_SIZE * 0.3;
+                    if(direction === 'RIGHT') {
+                        ctx.fillRect(seg.x*CELL_SIZE + CELL_SIZE - eyeXOff, seg.y*CELL_SIZE + eyeYOff, 4, 4);
+                        ctx.fillRect(seg.x*CELL_SIZE + CELL_SIZE - eyeXOff, seg.y*CELL_SIZE + CELL_SIZE - eyeYOff - 4, 4, 4);
+                    } else if(direction === 'LEFT') {
+                        ctx.fillRect(seg.x*CELL_SIZE + eyeXOff-4, seg.y*CELL_SIZE + eyeYOff, 4, 4);
+                        ctx.fillRect(seg.x*CELL_SIZE + eyeXOff-4, seg.y*CELL_SIZE + CELL_SIZE - eyeYOff - 4, 4, 4);
+                    } else if(direction === 'UP') {
+                        ctx.fillRect(seg.x*CELL_SIZE + eyeXOff, seg.y*CELL_SIZE + eyeYOff-2, 4, 4);
+                        ctx.fillRect(seg.x*CELL_SIZE + CELL_SIZE - eyeXOff - 4, seg.y*CELL_SIZE + eyeYOff-2, 4, 4);
+                    } else {
+                        ctx.fillRect(seg.x*CELL_SIZE + eyeXOff, seg.y*CELL_SIZE + CELL_SIZE - eyeYOff - 4, 4, 4);
+                        ctx.fillRect(seg.x*CELL_SIZE + CELL_SIZE - eyeXOff - 4, seg.y*CELL_SIZE + CELL_SIZE - eyeYOff - 4, 4, 4);
+                    }
+                    ctx.fillStyle = "#000000";
+                    // simplificado
+                }
+            }
+            
+            // Se jogo não estiver rodando, sobreposição semi-transparente
+            if(!gameRunning) {
+                ctx.fillStyle = "rgba(0,0,0,0.7)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.font = "bold 24px 'Courier New'";
+                ctx.fillStyle = "#FFD966";
+                ctx.shadowBlur = 0;
+                if(score === GRID_SIZE*GRID_SIZE) {
+                    ctx.fillText("🌟 VITÓRIA 🌟", canvas.width/2-100, canvas.height/2);
+                } else {
+                    ctx.fillText("☠ GAME OVER ☠", canvas.width/2-110, canvas.height/2);
+                }
+            }
+        }
+        
+        // ---------- CONTROLE TECLADO (SETAS + WASD) ----------
+        function changeDirection(event) {
+            if(!gameRunning) return;
+            const key = event.key;
+            
+            // Mapeamento WASD e Setas
+            switch(key) {
+                // Setas
+                case 'ArrowUp': 
+                    nextDirection = 'UP'; 
+                    break;
+                case 'ArrowDown': 
+                    nextDirection = 'DOWN'; 
+                    break;
+                case 'ArrowLeft': 
+                    nextDirection = 'LEFT'; 
+                    break;
+                case 'ArrowRight': 
+                    nextDirection = 'RIGHT'; 
+                    break;
+                // WASD (W=UP, A=LEFT, S=DOWN, D=RIGHT)
+                case 'w':
+                case 'W':
+                    nextDirection = 'UP';
+                    break;
+                case 's':
+                case 'S':
+                    nextDirection = 'DOWN';
+                    break;
+                case 'a':
+                case 'A':
+                    nextDirection = 'LEFT';
+                    break;
+                case 'd':
+                case 'D':
+                    nextDirection = 'RIGHT';
+                    break;
+                default: 
+                    return;
+            }
+            event.preventDefault();
+        }
+        
+        // Reset manual
+        function resetGame() {
+            if(gameLoop) clearInterval(gameLoop);
+            initGame();
+        }
+        
+        // ---------- EVENTOS E INICIALIZAÇÃO ----------
+        window.addEventListener('load', () => {
+            initGame();
+            window.addEventListener('keydown', changeDirection);
+            document.getElementById('resetGame').addEventListener('click', () => resetGame());
+            
+            // Evitar scroll da página com as setas E com WASD
+            window.addEventListener('keydown', function(e) {
+                const key = e.key;
+                if (key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight' ||
+                    key === 'w' || key === 'W' || key === 's' || key === 'S' || key === 'a' || key === 'A' || key === 'd' || key === 'D') {
+                    if (e.target === document.body || e.target === document.documentElement || e.target.tagName !== 'INPUT') {
+                        e.preventDefault();
+                    }
+                }
+            });
+        });
+        
+    })();
+</script>
+</body>
+</html>
+
+
